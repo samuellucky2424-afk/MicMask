@@ -14,8 +14,8 @@ android {
         applicationId = "com.taocrypt.micmask"
         minSdk = 26
         targetSdk = 34
-        versionCode = 199
-        versionName = "2.1.4-alpha.7"
+        versionCode = 200
+        versionName = "2.1.4-alpha.8"
         manifestPlaceholders["micmaskLabel"] = "@string/app_name"
         val releaseRepository = providers.environmentVariable("GITHUB_REPOSITORY").getOrElse("Taocrypt/MicMask")
         require(releaseRepository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))

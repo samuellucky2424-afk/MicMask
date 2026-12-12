@@ -7,6 +7,8 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.taocrypt.micmask.repo.BaseModelDownload
+import com.taocrypt.micmask.repo.DownloadService
 import micmask.core.RvcConfig
 import micmask.core.Wav
 import kotlinx.coroutines.Dispatchers
@@ -781,7 +783,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             vcfgImportDone()
 
             refreshModels()
-            if (result.isSuccess && baseMissing()) { L.w("导入后仍缺基础模型（HuBERT/RMVPE），提示添加官方仓库"); _state.value = _state.value.copy(baseMissDialog = true) }
+            if (result.isSuccess && baseMissing() && _state.value.dlId != BaseModelDownload.ID) {
+                _state.value = _state.value.copy(baseMissDialog = true)
+            }
             _state.value = _state.value.copy(
                 toast = result.fold(
                     { when {
@@ -1334,7 +1338,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (baseMissing()) {
                 L.w("开始 AI 变声：缺基础模型（HuBERT/RMVPE）")
-                _state.value = _state.value.copy(liveOn = false, liveMsg = tr("缺基础模型：请先添加官方模型仓库并下载任意一个音色"), baseMissDialog = true)
+                _state.value = _state.value.copy(liveOn = false, liveMsg = tr("缺基础模型，请在 AI 页下载"), baseMissDialog = _state.value.dlId != BaseModelDownload.ID)
                 return
             }
             LiveService.onStop = { stopAll() }
@@ -2665,6 +2669,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissBenchDialog() { _state.value = _state.value.copy(benchDialog = null) }
     fun baseMissing(): Boolean = ModelStore.locate(ctx, ModelStore.HUBERT) == null || ModelStore.locate(ctx, ModelStore.RMVPE) == null
     fun dismissBaseDialog() { _state.value = _state.value.copy(baseMissDialog = false) }
+
+    fun downloadBaseModels() {
+        val state = _state.value
+        if (state.importing || state.dlId != null || state.liveOn || !baseMissing()) return
+        _state.value = state.copy(dlId = BaseModelDownload.ID, dlProgress = 0f, dlName = "", baseMissDialog = false)
+        DownloadService.start(ctx, tr("基础模型"))
+        viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        BaseModelDownload.install(ctx) { progress, name ->
+                            _state.value = _state.value.copy(dlProgress = progress, dlName = name)
+                            DownloadService.progress(ctx, progress, name)
+                        }
+                    }
+                }
+            } finally {
+                DownloadService.stop(ctx)
+            }
+            _state.value = _state.value.copy(dlId = null, dlName = "", toast = result.fold(
+                { tr("基础模型已就绪") },
+                { L.e("基础模型下载失败", it); tr("下载失败：{0}", it.message) + dlNetNote(it) },
+            ))
+            refreshModels()
+        }
+    }
     fun dismissShellNoRoute() { _state.value = _state.value.copy(shellNoRouteAsk = false) }
     /** 2.1.4：模块自救对话框——设置里手动打开（没有自救记录时按当前状态显示） */
     fun showModuleRescue() {

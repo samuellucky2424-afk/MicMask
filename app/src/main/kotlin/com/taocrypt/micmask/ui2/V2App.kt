@@ -101,6 +101,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.taocrypt.micmask.MainViewModel
 import com.taocrypt.micmask.UiState
+import com.taocrypt.micmask.repo.BaseModelDownload
 import com.taocrypt.micmask.repo.ModelRepo
 import com.taocrypt.micmask.ui2.glass.FloatingBottomBar
 import com.taocrypt.micmask.ui2.glass.FloatingBottomBarItem
@@ -361,9 +362,11 @@ fun V2App(vm: MainViewModel) {
         }
         if (st.baseMissDialog && !st.importing) {
             WindowDialog(show = true, title = tr("还缺基础模型"), onDismissRequest = { vm.dismissBaseDialog() }) {
-                Text(tr("自己导入的音色也要用到基础模型（HuBERT 和 RMVPE），这台手机上还没有。\n\n请先到「设置 → 模型仓库」添加官方模型仓库，然后在 AI 变声页下载任意一个音色，基础模型会一起下好。之后你导入的音色就能用了。"), fontSize = 14.sp)
-                top.yukonga.miuix.kmp.basic.TextButton(tr("知道了"), onClick = { vm.dismissBaseDialog() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                Text(tr("AI 音色需要 HuBERT 和 RMVPE。下载一次即可离线使用。"), fontSize = 14.sp)
+                TextButton(tr("下载基础模型（最多 222 MB）"), onClick = vm::downloadBaseModels,
+                    enabled = st.dlId == null, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary())
+                TextButton(tr("取消"), onClick = vm::dismissBaseDialog, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         }
         // 音色独立配置：导入包带的配置与本机已有的不同，问覆盖还是保留
@@ -1355,11 +1358,20 @@ private fun LazyListScope.aiPage(vm: MainViewModel, st: UiState, open: (String) 
             Text(tr("还没有音色。从下方仓库下载，或导入模型 zip。"), Modifier.padding(16.dp), color = Summary)
         }
     }
-    if (st.liveVoices.isNotEmpty()) item(key = "base-miss") {
+    item(key = "base-miss") {
         val miss = remember(st.liveVoices, st.dlId, st.importing, st.modelItems) { vm.baseMissing() }
-        if (miss) Card(Modifier.fillMaxWidth().padding(PagePad).padding(bottom = 8.dp)) {
-            Text(tr("还缺基础模型（HuBERT / RMVPE），音色暂时用不了：先在「设置 → 模型仓库」添加官方模型仓库，再下载任意一个音色。"),
-                Modifier.padding(16.dp), fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+        val downloading = st.dlId == BaseModelDownload.ID
+        if (miss || downloading) Card(Modifier.fillMaxWidth().padding(PagePad).padding(bottom = 8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (downloading) {
+                    Text(tr("正在下载 {0}", st.dlName.ifBlank { tr("基础模型") }), fontSize = 13.sp)
+                    LinearProgressIndicator(progress = st.dlProgress, modifier = Modifier.fillMaxWidth())
+                } else {
+                    Text(tr("AI 音色需要 HuBERT 和 RMVPE。下载一次即可离线使用。"), fontSize = 13.sp)
+                    TextButton(tr("下载基础模型（最多 222 MB）"), onClick = vm::downloadBaseModels,
+                        enabled = st.dlId == null && !st.importing && !st.liveOn, modifier = Modifier.fillMaxWidth())
+                }
+            }
         }
     }
     if (st.liveVoices.isNotEmpty()) item(key = "voices") {

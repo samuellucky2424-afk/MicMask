@@ -57,7 +57,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: model_assets/models
-          key: micmask-base-models-${{ hashFiles('tools/bundle_base_models.py') }}
+          key: micmask-base-models-${{ hashFiles('app/src/main/assets/base-models.json') }}
 
       - name: Prepare bundled base models
         run: python3 tools/bundle_base_models.py
@@ -91,7 +91,7 @@ jobs:
           fi
           echo "SIGNING_PROPS=$K/signing.properties" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Build APKs
         # Beacon 后台密钥（client_key 是公开的只读/上报密钥）；fork 没有 Secrets 时为空，App 内 Beacon 自动关闭
         env:
           BEACON_URL: ${{ secrets.BEACON_URL }}
@@ -99,15 +99,20 @@ jobs:
           BEACON_KEY: ${{ secrets.BEACON_KEY }}
         run: |
           chmod +x gradlew
+          VER=${{ steps.ver.outputs.version }}
+          APK=app/build/outputs/apk/release/app-release.apk
+          mkdir -p dist
+          ./gradlew --no-daemon :app:assembleRelease -PsigningProps="$SIGNING_PROPS"
+          python3 tools/bundle_base_models.py --verify-installer "$APK"
+          cp "$APK" "dist/MicMask-$VER-android-arm64-v8a.apk"
           ./gradlew --no-daemon :app:assembleRelease -PbundleModels=true -PsigningProps="$SIGNING_PROPS"
-          python3 tools/bundle_base_models.py --verify-apk app/build/outputs/apk/release/app-release.apk
+          python3 tools/bundle_base_models.py --verify-apk "$APK"
+          cp "$APK" "dist/MicMask-$VER-offline.apk"
 
       - name: Package
         shell: bash
         run: |
           VER=${{ steps.ver.outputs.version }}
-          mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/MicMask-$VER-android-arm64-v8a.apk
           # 系统权限 + 进程内供音模块（Magisk/KernelSU/APatch）：不含 APK，刷入时复制手机上已装的 MicMask；
           # Zygisk loader / 后端 / ShadowHook 辅助库用同一个 NDK 编译，缺了直接失败（MM_REQUIRE_ZYGISK=1）
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" MM_REQUIRE_ZYGISK=1 bash tools/magisk-module/build.sh
@@ -123,7 +128,7 @@ jobs:
           "$NM" -D --defined-only build/magisk-native/libmicmask_zyg.so | grep -E 'mm_zyg_(bind|install|prepare|metadata)'
           cp build/micmask-privapp-module.zip dist/MicMask-$VER-privapp-module.zip
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --print-certs dist/*.apk
+          for APK in dist/*.apk; do "$BT/apksigner" verify --print-certs "$APK"; done
           rm -rf "$RUNNER_TEMP/sign"
 
       - uses: actions/upload-artifact@v4

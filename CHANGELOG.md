@@ -4,6 +4,11 @@
 格式：每个版本一个 `## [版本号] - YYYY-MM-DD` 小节，版本号与 `app/build.gradle.kts` 的 `versionName` 一致，标签为 `v版本号`。
 强制更新：在小节中单独写一行 `最低支持版本: x`，低于该版本的应用必须更新（该行不会出现在发布说明中）。
 
+## [2.1.4-alpha.8] - 2026-12-12
+
+- For normal installation, download the smaller `android-arm64-v8a.apk`. On the **Voice → AI** page, tap **Download base models** once to set up HuBERT and RMVPE. MicMask verifies each download part and keeps completed parts if the connection drops.
+- The `offline.apk` includes both base models. It prepares them on first launch and is the larger download.
+
 ## [2.1.4-alpha.7] - 2026-12-12
 
 - The APK includes HuBERT and RMVPE. MicMask prepares both files on first launch, so you can import your own RVC voice without setting up a model repository.

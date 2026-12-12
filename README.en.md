@@ -89,7 +89,7 @@ More in the manual's [FAQ and troubleshooting](docs/manual.md#常见问题与排
 
 MicMask **does not ship any voice models**. Enter a repository address under "Settings → Model repository" (a models.json link, or a GitHub or CNB repository), or import a local model on the AI Voice page. Only use your own voice or models you are authorized to use.
 
-GitHub Actions builds include the shared HuBERT and RMVPE models. MicMask extracts them on first launch, so you can import a local voice directly from the AI page.
+The standard APK can download the shared HuBERT and RMVPE models from **Voice → AI → Download base models**. The offline APK includes both models and extracts them on first launch. Use **Import** on the AI page to add your own voice.
 
 ## NPU and inference acceleration
 
