@@ -14,9 +14,12 @@ android {
         applicationId = "com.taocrypt.micmask"
         minSdk = 26
         targetSdk = 34
-        versionCode = 198
-        versionName = "2.1.4-alpha.6"
+        versionCode = 199
+        versionName = "2.1.4-alpha.7"
         manifestPlaceholders["micmaskLabel"] = "@string/app_name"
+        val releaseRepository = providers.environmentVariable("GITHUB_REPOSITORY").getOrElse("Taocrypt/MicMask")
+        require(releaseRepository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
+        buildConfigField("String", "RELEASE_REPOSITORY", "\"$releaseRepository\"")
         // Beacon 后台（公告 / 推荐位 / 匿名统计 / 反馈）：CI 从 Secrets 注入，源码与本地构建为空 → SDK 关闭
         fun env(k: String) = (System.getenv(k) ?: "").replace("\\", "").replace("\"", "")
         buildConfigField("String", "BEACON_URL", "\"${env("BEACON_URL")}\"")

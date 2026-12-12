@@ -23,7 +23,8 @@ cp -r META-INF module.prop customize.sh system post-fs-data.sh service.sh diag-e
 APPVER="$(sed -n 's/^ *versionName *= *"\(.*\)".*/\1/p' "$ROOT/app/build.gradle.kts" | head -n1)"
 CH="${MM_MODULE_CHANNEL:-}"
 if [ -z "$CH" ]; then if echo "$APPVER" | grep -qiE 'alpha|beta|rc'; then CH=beta; else CH=stable; fi; fi
-sed -i "s|^updateJson=.*|updateJson=https://github.com/Taocrypt/MicMask/releases/download/update-feed/module-$CH.json|" "$STAGE/module.prop"
+RELEASE_REPOSITORY="${GITHUB_REPOSITORY:-Taocrypt/MicMask}"
+sed -i "s|^updateJson=.*|updateJson=https://github.com/$RELEASE_REPOSITORY/releases/download/update-feed/module-$CH.json|" "$STAGE/module.prop"
 echo "模块更新通道：$CH（App $APPVER）"; grep '^updateJson=' "$STAGE/module.prop"
 
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"

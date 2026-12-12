@@ -4,6 +4,12 @@
 格式：每个版本一个 `## [版本号] - YYYY-MM-DD` 小节，版本号与 `app/build.gradle.kts` 的 `versionName` 一致，标签为 `v版本号`。
 强制更新：在小节中单独写一行 `最低支持版本: x`，低于该版本的应用必须更新（该行不会出现在发布说明中）。
 
+## [2.1.4-alpha.7] - 2026-12-12
+
+- The APK includes HuBERT and RMVPE. MicMask prepares both files on first launch, so you can import your own RVC voice without setting up a model repository.
+- On Android 11 and later, the Wireless debugging option lets you pair and start live voice on the phone itself, with no separate Shizuku installation or computer required.
+- This prerelease uses the fork's signing key and update channel. Install it fresh if your existing MicMask came from a different signing key.
+
 ## [2.1.4-alpha.6] - 2026-12-09
 
 测试版，**未真机验证**。电脑版配套（多台接收混音、立体声播放、在电脑上切换手机音色）随电脑版另行发布；不更新电脑版时手机与旧电脑版互连照旧。系统权限 / 进程内供音模块与 alpha.5 相同（构建 4），无需重新刷入。
