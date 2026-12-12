@@ -177,6 +177,10 @@ MicMask 改为：共享通道放在 `/dev/micmask`（专用 SELinux 类型 `micm
 | Miuix (compose-miuix-ui)：界面组件库；ui2/glass 液态玻璃组件基于其示例工程 | Apache-2.0 |
 | Kyant0/AndroidLiquidGlass（miuix 示例中液态玻璃效果的来源） | Apache-2.0 |
 | Shizuku API / Provider | Apache-2.0 |
+| 内置 HuBERT / RMVPE 基础模型 | 社区量化 ONNX 文件；上游来源与 Apache-2.0 许可随 APK 提供（见 `notices/MicMask-base-models.txt`） |
+| [LibADB Android](https://github.com/MuntashirAkon/libadb-android/tree/3.1.1) | GPL-3.0-or-later OR Apache-2.0，部分文件为 BSD-3-Clause / MIT（见上游 SPDX 和 LICENSES） |
+| [SPAKE2 Android](https://github.com/MuntashirAkon/spake2-java)（LibADB 依赖） | LGPL-3.0（见发布 POM） |
+| [Conscrypt](https://github.com/google/conscrypt/tree/2.5.2) | Apache-2.0 |
 | VirtuMic：Magisk 系统权限模块的安装入口与 priv-app / privapp-permissions 结构（tools/magisk-module） | MIT（见上文） |
 | GlassMic：模块「进程内供音」的 Zygisk loader / 录音 hook / 读取器结构（tools/magisk-module/native，改写） | GPL-3.0（见上文） |
 | ShadowHook v2.0.1：进程内供音的 inline hook（静态链进模块的 libmicmask_zyg.so，另带 libshadowhook_nothing.so） | MIT |

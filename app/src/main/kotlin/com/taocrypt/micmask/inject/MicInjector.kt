@@ -95,7 +95,7 @@ object MicInjector {
     }
 
     /** ROOT 模式下表示 su 可用；Shizuku 模式下表示 Shizuku 服务在跑 */
-    fun shizukuRunning(): Boolean = if (privMode) true else if (rootMode) rootOk else runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+    fun shizukuRunning(): Boolean = if (privMode) true else if (wirelessMode) shizukuPermitted() else if (rootMode) rootOk else runCatching { Shizuku.pingBinder() }.getOrDefault(false)
 
     // ------------------------------------------------------------ ROOT 模式（2.1-alpha.8）
     /**
@@ -103,6 +103,8 @@ object MicInjector {
      * binder 经 ShellBinderProvider 交回）。uid 0 录音会让目标应用被系统静音（realme/小米 实测），所以优先降权。
      */
     @Volatile var rootMode = false
+    @Volatile internal var wirelessContext: Context? = null
+    val wirelessMode get() = wirelessContext != null
     /** 上次 su 检测结果（checkRoot 更新） */
     @Volatile var rootOk = false
         private set
@@ -176,6 +178,7 @@ object MicInjector {
     }
 
     fun notReadyMsg(): String = if (privMode) tr("系统权限不可用：请确认已刷入 MicMask 系统权限模块并重启手机")
+        else if (wirelessMode) tr("请先在 MicMask 中配对无线调试。")
         else if (rootMode) tr("没有获取到 Root 权限，请在 Magisk / KernelSU / APatch 里允许 MicMask")
         else if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) tr("还没授权 Shizuku") else tr("Shizuku 没有运行")
 
@@ -183,7 +186,7 @@ object MicInjector {
     fun shizukuGranted(): Boolean = !forceNormal && shizukuPermitted()
 
     /** Shizuku 本身是否已授权（不看用户选的模式；音频还原/自检/授权页用） */
-    fun shizukuPermitted(): Boolean = if (privMode) true else if (rootMode) rootOk else runCatching {
+    fun shizukuPermitted(): Boolean = if (privMode) true else if (wirelessMode) wirelessContext?.let(WirelessAdb::isPaired) == true else if (rootMode) rootOk else runCatching {
         shizukuRunning() && !Shizuku.isPreV11() &&
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
@@ -271,10 +274,11 @@ object MicInjector {
         .debuggable(BuildConfig.DEBUG)
         .version(BuildConfig.VERSION_CODE)
 
-    private fun ensureBound(ctx: Context, then: () -> Unit) {
+    private fun ensureBound(ctx: Context, onFailure: ((String) -> Unit)? = null, then: () -> Unit) {
         if (binder?.pingBinder() == true) { then(); return }
         if (!shizukuPermitted()) {
             setPhase(Phase.ERROR, notReadyMsg())
+            if (wirelessMode) main.post { onFailure?.invoke(notReadyMsg()) }
             return
         }
         // alpha.32：已记住本机是第三方 Shizuku 兼容版且自启也不行 → 不再启动注入进程（录音变声、传模型等不经过界面 toggleLive 的入口）
@@ -292,6 +296,10 @@ object MicInjector {
         if (privMode) {
             // 系统权限模式：App 自己有 MODIFY_AUDIO_ROUTING，注入服务直接在 App 进程里实例化，不起 shell 进程
             Thread { startLocal(app) }.start()
+            return
+        }
+        if (wirelessMode) {
+            startWireless(app, onFailure)
             return
         }
         if (rootMode) {
@@ -351,12 +359,16 @@ object MicInjector {
     /** 切换 Shizuku/ROOT 时调用：断开当前注入服务，下次按新模式重新拉起 */
     fun resetBackend() {
         val b = binder
+        val wasWireless = wirelessMode
         binder = null; staleCleared = false; selfLaunched = false; rootAsShell = true; bindAttempt++
+        wirelessLaunchToken = null
         synchronized(pendingAfterBind) { pendingAfterBind.clear() }
         if (b != null) { expectExit("切换运行模式"); L.i("MicInjector 切换运行模式：断开当前注入服务") }
         // 系统权限模式的服务在本进程：没有进程可杀，先把策略注销、真麦还原（shell 模式下 b 是 BinderProxy，不会进这里）
         if (b is InjectorService) runCatching { val d = Parcel.obtain(); val r = Parcel.obtain(); try { b.transact(InjectorService.TX_DISARM, d, r, 0) } finally { d.recycle(); r.recycle() } }
-        appCtx?.let { app -> Thread { killStaleInjector(app) }.start() }
+        if (wasWireless && b != null && b !is InjectorService) {
+            Thread { exitInjector(b, "切换运行模式") }.start()
+        } else appCtx?.let { app -> Thread { killStaleInjector(app) }.start() }
     }
 
     /** ROOT 模式启动：先 su 2000 降权自启；12 s 没交回 binder 就改用 root 身份自启（目标应用可能被静音，记日志） */
@@ -389,30 +401,73 @@ object MicInjector {
     @Volatile private var selfLaunched = false
 
     /** ShellMain 交回来的 binder，等同 onServiceConnected */
-    fun onShellBinder(b: android.os.IBinder): Boolean {
+    fun onShellBinder(b: android.os.IBinder, launchToken: String? = null): Boolean {
+        if (launchToken != wirelessLaunchToken || (wirelessMode && launchToken == null)) return false
         // 不收：ShellBinderProvider 回 null，自启进程（还没注册任何注入）随即退出，不会留下孤儿
         if (binder?.pingBinder() == true) { L.w("MicInjector 已有注入服务，拒收自启进程的 binder（它会自行退出）"); return false }
         L.i("MicInjector 自启注入进程已交回 binder")
-        appCtx?.let { selfPref(it).edit().putBoolean("self_ok", true).apply() }
+        if (!wirelessMode) appCtx?.let { selfPref(it).edit().putBoolean("self_ok", true).apply() }
         runCatching { b.linkToDeath({ main.post { if (binder === b) conn.onServiceDisconnected(null) } }, 0) }
         nextConnSelf = true
-        if (!privMode && !rootMode) appCtx?.let { app ->
+        if (!privMode && !rootMode && !wirelessMode) appCtx?.let { app ->
             when {
                 ShizukuCompatGate.onSelfOk(shizukuCompatStore(app), shizukuCompatKey(app)) -> L.w("MicInjector 第三方 Shizuku 兼容版：自启注入进程超时后迟到交回 binder，撤销「自启也不行」的记录，之后继续用自启")
                 shizukuCompatCheck(app) == ShizukuCompatGate.Check.SELF -> L.i("MicInjector 第三方 Shizuku 兼容版：自启注入进程已交回 binder（绕开兼容版的用户服务成功）")
             }
         }
-        main.post { conn.onServiceConnected(null, b) }
+        main.post {
+            if (launchToken == wirelessLaunchToken) {
+                wirelessLaunchToken = null
+                conn.onServiceConnected(null, b)
+            } else Thread { exitInjector(b, "取消启动") }.start()
+        }
         return true
     }
 
+    @Volatile private var wirelessLaunchToken: String? = null
+
+    private fun startWireless(app: Context, onFailure: ((String) -> Unit)?) {
+        val token = java.util.UUID.randomUUID().toString()
+        wirelessLaunchToken = token
+        fun fail(message: String) {
+            if (wirelessLaunchToken != token || binder?.pingBinder() == true) return
+            wirelessLaunchToken = null
+            synchronized(pendingAfterBind) { pendingAfterBind.clear() }
+            val error = tr("启动失败：{0}", message)
+            setPhase(Phase.ERROR, error)
+            onFailure?.invoke(error)
+        }
+        val launcher = Thread({
+            runCatching { selfLaunch(app, token) }.onFailure { e ->
+                L.e("MicMask Wireless debugging start", e)
+                main.post { fail(e.message ?: tr("请检查无线调试后重试。")) }
+            }.onSuccess {
+                main.post { fail(tr("无线调试的音频服务在连接前退出，请打开日志查看原因。")) }
+            }
+        }, "micmask-wireless-start")
+        launcher.start()
+        main.postDelayed({
+            if (wirelessLaunchToken == token) {
+                fail(tr("无线调试启动注入服务超时，请重试。"))
+                launcher.interrupt()
+            }
+        }, 18_000)
+    }
+
     /** 不走 Shizuku UserService，用 newProcess 起 app_process 跑 ShellMain */
-    private fun selfLaunch(app: Context) {
+    private fun selfLaunch(app: Context, launchToken: String? = null) {
         val apk = app.applicationInfo.sourceDir
         val pkg = app.packageName
         val dir = "/data/local/tmp/micmask-models"
         val logF = "$dir/shellmain.log"
         val run = "CLASSPATH='$apk' exec app_process -Djava.class.path='$apk' /system/bin --nice-name=$pkg:injector com.taocrypt.micmask.inject.ShellMain $pkg"
+        if (launchToken != null) {
+            // Keep the ADB shell open until ShellMain exits. The binder handoff signals readiness.
+            val command = "mkdir -p $dir && $run $launchToken >$logF 2>&1"
+            WirelessAdb.execute(app, command)
+            runCatching { WirelessAdb.execute(app, "tail -n 12 $logF") }.onSuccess { L.i("Wireless ShellMain: $it") }
+            return
+        }
         // root 启动的 Shizuku：注入进程用 su 2000 降成真正的 shell 身份。
         // uid 0 的录音会让目标应用（TT 语音 realme/小米 实测）一直被系统静音；adb 启动（uid 2000）的机器正常。
         val root = rootAsShell && shell("id -u") == "0"
@@ -589,7 +644,9 @@ object MicInjector {
     fun shellCmd(cmd: String): String = shell(cmd)
 
     /** 通过 Shizuku 以 shell 身份跑命令（newProcess 在 API 13 是私有的，反射调用） */
-    private fun shell(cmd: String): String = if (privMode) localExec(cmd) else if (rootMode) suExec(cmd) else runCatching {
+    private fun shell(cmd: String): String = if (privMode) localExec(cmd) else if (wirelessMode) runCatching {
+        WirelessAdb.execute(checkNotNull(wirelessContext), cmd)
+    }.getOrElse { "ERR ${it.javaClass.simpleName}: ${it.message}" } else if (rootMode) suExec(cmd) else runCatching {
         val m = Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
         m.isAccessible = true
         val p = m.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
@@ -748,7 +805,7 @@ object MicInjector {
      * 等 Shizuku binder / Root 检测就绪最多约 8 s；期间用户已开始连接注入服务就不做（连接流程自己会清）。
      */
     fun startupSweep(app: Context) {
-        if (privMode || forceNormal) return
+        if (privMode || forceNormal || wirelessMode) return
         Thread {
             var n = 0
             while (n++ < 32 && !shizukuPermitted()) Thread.sleep(250)
@@ -911,7 +968,7 @@ object MicInjector {
         if (privMode && app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             status(tr("系统权限模式需要录音权限：请在系统设置里允许 MicMask 使用麦克风")); return
         }
-        ensureBound(app) {
+        ensureBound(app, onFailure = status) {
             Thread {
                 // 传音接收模式开关每次都下发（旧 shell 不认识就忽略），保证普通变声/AI 变声不会沿用上一次接收的设置
                 runCatching { call(InjectorService.TX_LINK, { it.writeInt(1); it.writeInt(if (linkRx) 1 else 0) }) { } }
@@ -1047,7 +1104,7 @@ object MicInjector {
     }
 
     /** 已记住本机是第三方 Shizuku 兼容版、而且自启也不行 → true（同设备 + Shizuku 模式 + 同版本 + 同一个 Shizuku 管理器） */
-    fun shizukuCompatBlocked(ctx: Context): Boolean = !privMode && !rootMode && shizukuCompatCheck(ctx) == ShizukuCompatGate.Check.BLOCKED
+    fun shizukuCompatBlocked(ctx: Context): Boolean = !privMode && !rootMode && !wirelessMode && shizukuCompatCheck(ctx) == ShizukuCompatGate.Check.BLOCKED
 
     private fun onCompatDeath(ctx: Context) {
         val key = shizukuCompatKey(ctx)
@@ -1448,6 +1505,10 @@ object MicInjector {
     fun stopLive(app: Context? = null) {
         liveOn = false; perfLine = ""; perfDetail = ""
         val b = binder
+        if (wirelessMode && b == null) {
+            wirelessLaunchToken = null
+            synchronized(pendingAfterBind) { pendingAfterBind.clear() }
+        }
         val ok = b != null && runCatching { call(InjectorService.TX_DISARM) { }; true }.getOrDefault(false)
         setPhase(Phase.IDLE, tr("实时变声已停止，真麦克风已还原"))
         if (app != null && !privMode && !forceNormal) {

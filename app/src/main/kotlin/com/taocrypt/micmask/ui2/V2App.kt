@@ -331,6 +331,7 @@ fun V2App(vm: MainViewModel) {
             }
         }
         // alpha.32：装的是第三方 Shizuku 兼容版，它启动注入进程后会立即退出（自启也不行）
+        if (st.wirelessPairPrompt) WirelessSetupDialog(vm)
         if (st.shizukuCompatAsk) {
             WindowDialog(show = true, title = tr("当前 Shizuku 不是官方版"), onDismissRequest = { vm.dismissShizukuCompat() }) {
                 Text(tr("这台手机装的是第三方 Shizuku 兼容版，不是 RikkaApps 的官方 Shizuku。它启动 MicMask 的注入进程后会立即退出（日志里是「ClassNotFoundException: moe.shizuku.api.BinderContainer」），MicMask 换用自启方式也没有成功，反复点开始不会好。\n\n解决办法：卸载这个兼容版，安装官方 Shizuku（RikkaApps 出品，从 GitHub 或 Google Play 下载），启动后回到 MicMask 重新授权。\n\n已记住这个结果：之后在 Shizuku 模式下点开始会直接显示这条说明，不再启动注入。换装官方 Shizuku 后重新授权、切换运行模式、升级 App 或在「设置 → 其他 → 重置换源」后会重新检测。"), fontSize = 14.sp)
@@ -565,6 +566,9 @@ private fun HeroCard(vm: MainViewModel, st: UiState, mode: Int) {
             if (st.speakerMode && !st.liveOn && mode < 2) {
                 Text(tr("普通模式（录播）：按住下方按钮录一句，松手自动转换并从扬声器播放；悬浮窗里也能按住录音。"),
                     fontSize = 12.sp, color = fg2)
+                if (com.taocrypt.micmask.inject.WirelessAdb.supported) {
+                    TextButton(tr("设置实时变声"), onClick = { vm.setPermMode(3) }, modifier = Modifier.fillMaxWidth())
+                }
                 TextButton(tr("授权 Shizuku（切换到实时变声）"), onClick = { vm.setNormalMode(false) }, modifier = Modifier.fillMaxWidth())
                 return@Column
             }
@@ -2841,7 +2845,7 @@ private fun Mim3Page(vm: MainViewModel, st: UiState) {
 private fun PermModeCard(vm: MainViewModel, st: UiState, open: (String) -> Unit) {
     val primary = MiuixTheme.colorScheme.primary
     // 授权状态变化后 refreshInjectState 会更新 qqShizuku / speakerMode，以此作为 key 重新读取
-    val permitted = remember(st.qqShizuku, st.speakerMode, st.forceNormal, st.rootMode, st.privMode) { com.taocrypt.micmask.inject.MicInjector.shizukuPermitted() }
+    val permitted = remember(st.qqShizuku, st.speakerMode, st.forceNormal, st.rootMode, st.privMode, st.wirelessMode) { com.taocrypt.micmask.inject.MicInjector.shizukuPermitted() }
     // 未授权 Shizuku 时实际按普通模式工作，选中态也显示为普通模式
     val effNormal = st.forceNormal || !permitted
     Card(Modifier.fillMaxWidth().padding(PagePad)) {
@@ -2851,8 +2855,8 @@ private fun PermModeCard(vm: MainViewModel, st: UiState, open: (String) -> Unit)
                 listOf(0 to tr("Shizuku 模式"), 1 to tr("ROOT 模式"), 2 to tr("普通模式")).forEach { (mode, name) ->
                     val isNormal = mode == 2
                     // 系统权限模式生效时三个按钮都不选中，点任意一个即退出系统权限模式（st.privMode=false 时与原逻辑相同）
-                    val sel = !st.privMode && (if (isNormal) effNormal else !effNormal && st.rootMode == (mode == 1))
-                    val selMode = !st.privMode && !isNormal && !st.forceNormal && st.rootMode == (mode == 1)
+                    val sel = !st.privMode && !st.wirelessMode && (if (isNormal) effNormal else !effNormal && st.rootMode == (mode == 1))
+                    val selMode = !st.privMode && !st.wirelessMode && !isNormal && !st.forceNormal && st.rootMode == (mode == 1)
                     val bg by animateColorAsState(if (sel) primary else MiuixTheme.colorScheme.surfaceContainer, label = "perm")
                     val fg = if (sel) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(bg)
@@ -2867,11 +2871,19 @@ private fun PermModeCard(vm: MainViewModel, st: UiState, open: (String) -> Unit)
             Text(when {
                 st.liveOn -> tr("变声中不能切换，先关闭变声。")
                 st.privMode -> tr("系统权限模式：MicMask 已作为系统特权应用安装（Magisk/KernelSU 模块），自带音频路由权限，注入服务在 App 内运行，不需要 Shizuku 或 Root 授权。适用于 shell 没有 MODIFY_AUDIO_ROUTING 的机型。实验功能。")
+                st.wirelessMode -> if (permitted) tr("无线调试已配对，保持系统无线调试开启，在变声页点「开始」。") else tr("请先在 MicMask 中配对无线调试。")
                 effNormal -> tr("普通模式：不使用 Shizuku。变声和音效从扬声器外放，AI/普通变声为「录一句再放」的录播方式，声卡不可用；对方可能听到原声。") +
                     if (!st.forceNormal && !permitted) (if (st.rootMode) tr("\nRoot 未授权，点上方「ROOT 模式」重新申请。") else tr("\nShizuku 未授权，点上方「Shizuku 模式」申请。")) else ""
                 st.rootMode -> tr("ROOT 模式：不需要 Shizuku，用 su 拉起注入服务（降为 shell 身份），功能与 Shizuku 模式相同。实验功能，没在 Magisk 上测过。")
                 else -> tr("Shizuku 模式：把变声直接送进目标应用的麦克风，支持实时 AI 变声、普通变声和虚拟声卡。")
             }, fontSize = 12.sp, color = Summary)
+        }
+        if (com.taocrypt.micmask.inject.WirelessAdb.supported) {
+            ArrowPreference(title = tr("无线调试模式"),
+                summary = if (st.wirelessMode && permitted) tr("已启用。点此打开配对设置。") else tr("在本机设置实时变声，无需安装 Shizuku。"),
+                enabled = !st.liveOn, onClick = {
+                    if (st.wirelessMode) vm.showWirelessPairing(true) else vm.setPermMode(3)
+                })
         }
         // 只有 App 已被授予 MODIFY_AUDIO_ROUTING（刷了系统权限模块）才显示
         if (st.privAvail) WindowDropdownPreference(items = listOf(tr("关"), tr("开启")), selectedIndex = if (st.privMode) 1 else 0, title = tr("系统权限模式"),

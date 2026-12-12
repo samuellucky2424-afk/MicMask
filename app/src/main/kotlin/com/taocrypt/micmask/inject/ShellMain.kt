@@ -34,7 +34,7 @@ object ShellMain {
         svcRef = svc
         println("ShellMain loader=${ctx.classLoader}")
         println("ShellMain service ok，交 binder")
-        val reply = sendBinder("$pkg.shellbinder", svc)
+        val reply = sendBinder("$pkg.shellbinder", svc, args.getOrNull(1))
         val token = reply?.getBinder("token")
         if (token == null) { println("ShellMain: App 没收下 binder，退出"); System.out.flush(); exitVia(svc, "App 没收下 binder") }
         token!!.linkToDeath({ println("ShellMain: App 进程没了，退出"); System.out.flush(); exitVia(svc, "App 进程没了（ShellMain 令牌 binder 死亡）") }, 0)
@@ -53,7 +53,7 @@ object ShellMain {
     }
 
     /** 以 shell 身份直接调 App 的 ContentProvider.call（IActivityManager.getContentProviderExternal） */
-    private fun sendBinder(authority: String, b: IBinder): Bundle? {
+    private fun sendBinder(authority: String, b: IBinder, launchToken: String?): Bundle? {
         val sm = Class.forName("android.os.ServiceManager")
         val amBinder = sm.getMethod("getService", String::class.java).invoke(null, "activity") as IBinder
         val am = Class.forName("android.app.IActivityManager\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, amBinder)!!
@@ -64,7 +64,7 @@ object ShellMain {
             else -> get.invoke(am, authority, 0, token)
         } ?: throw IllegalStateException("拿不到 provider $authority")
         val provider = holder.javaClass.getField("provider").get(holder)!!
-        val extras = Bundle().apply { putBinder("binder", b) }
+        val extras = Bundle().apply { putBinder("binder", b); putString("launchToken", launchToken) }
         try {
             // 只用带 authority 的那个重载（参数最多的）；4 参数的默认方法会把 authority 填成 "unknown"
             val call = provider.javaClass.methods.filter { it.name == "call" && it.parameterTypes.lastOrNull() == Bundle::class.java }

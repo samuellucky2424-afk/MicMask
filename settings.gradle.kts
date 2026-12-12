@@ -14,6 +14,13 @@ dependencyResolutionManagement {
         mavenCentral()
         // Alkove 端侧声纹聚焦 SDK（Apache-2.0）：只从这里取 ai.alkove，其它依赖不查这个仓库
         maven("https://maven.alkove.ai") { content { includeGroup("ai.alkove") } }
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter {
+                includeModule("com.github.MuntashirAkon", "libadb-android")
+                includeModule("com.github.MuntashirAkon.spake2-java", "spake2-android")
+            }
+        }
     }
 }
 

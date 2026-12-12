@@ -63,6 +63,8 @@ Get `MicMask-<version>-android-arm64-v8a.apk` from [GitHub Releases](https://git
 
 Detailed steps, parameter explanations and troubleshooting are in the **[user manual](docs/manual.md)** (Chinese).
 
+On Android 11 or later, **Set up live voice** on the Voice tab opens MicMask's built-in Wireless debugging setup. Connect to Wi-Fi, turn on **Wireless debugging** in Developer options, and choose **Pair device with pairing code**. Keep Android's pairing dialog visible while you enter the code using the MicMask notification. After pairing, choose a voice mode and tap **Start** in MicMask. Wireless debugging must be available when MicMask starts its audio service.
+
 ## Requirements
 
 | Item | Requirement |
@@ -87,6 +89,8 @@ More in the manual's [FAQ and troubleshooting](docs/manual.md#常见问题与排
 
 MicMask **does not ship any voice models**. Enter a repository address under "Settings → Model repository" (a models.json link, or a GitHub or CNB repository), or import a local model on the AI Voice page. Only use your own voice or models you are authorized to use.
 
+GitHub Actions builds include the shared HuBERT and RMVPE models. MicMask extracts them on first launch, so you can import a local voice directly from the AI page.
+
 ## NPU and inference acceleration
 
 From the 2.1 beta, AI real-time voice changing can offload part of the inference to the Snapdragon NPU (QNN HTP):
@@ -106,6 +110,10 @@ Per-device measurements, logs and conversion scripts are in [qnntest/results](qn
 ```
 
 Requires JDK 17 and the Android SDK (compileSdk 37). Release signing is passed in with `-PsigningProps=signing.properties` (storeFile / storePassword / keyAlias / keyPassword); never commit signing files.
+
+To install a debug build alongside a release, build with `./gradlew :app:assembleDebug -PmicmaskPreview=true`. Android lists it as **MicMask Preview**.
+
+To bundle the shared base models locally, run `python tools/bundle_base_models.py` and add `-PbundleModels=true` to the Gradle build.
 
 Pushing a `v<version>` tag makes GitHub Actions build and publish a Release, with notes taken from [CHANGELOG.md](CHANGELOG.md). The in-app user guide is generated from `docs/manual.md` at build time, so that is the only file to maintain.
 

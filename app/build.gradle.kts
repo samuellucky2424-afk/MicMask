@@ -16,6 +16,7 @@ android {
         targetSdk = 34
         versionCode = 198
         versionName = "2.1.4-alpha.6"
+        manifestPlaceholders["micmaskLabel"] = "@string/app_name"
         // Beacon 后台（公告 / 推荐位 / 匿名统计 / 反馈）：CI 从 Secrets 注入，源码与本地构建为空 → SDK 关闭
         fun env(k: String) = (System.getenv(k) ?: "").replace("\\", "").replace("\"", "")
         buildConfigField("String", "BEACON_URL", "\"${env("BEACON_URL")}\"")
@@ -55,6 +56,12 @@ android {
         }
     }
     buildTypes {
+        if (providers.gradleProperty("micmaskPreview").orNull == "true") {
+            getByName("debug") {
+                applicationIdSuffix = ".preview"
+                manifestPlaceholders["micmaskLabel"] = "MicMask Preview"
+            }
+        }
         if (signingProps != null) {
             getByName("debug") { signingConfig = signingConfigs.getByName("taocrypt") }
             getByName("release") { signingConfig = signingConfigs.getByName("taocrypt") }
@@ -132,6 +139,8 @@ dependencies {
     // Shizuku：以 shell 身份跑「麦克风注入」服务（AudioPolicy MIX_ROLE_INJECTOR）
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.2")
 
     // ONNX Runtime Android（带 QNN EP 的版本，只有 arm64-v8a）。
     // 高通 QNN 运行库（com.qualcomm.qti:qnn-runtime）不随 App 分发：其许可不允许单独分发，且与 GPL 合并分发有冲突；

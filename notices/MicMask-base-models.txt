@@ -1,0 +1,14 @@
+MicMask shared RVC models
+
+The bundled files are the community's quantized ONNX exports:
+https://cnb.build/taocrypt/MicMask/-/git/raw/main/models.json
+
+HuBERT (hubert_dyn8.onnx)
+Upstream: Meta AI's HuBERT Base LS960 checkpoint.
+https://huggingface.co/facebook/hubert-base-ls960
+
+RMVPE (rmvpe_q8.onnx)
+Upstream: Dream-High/RMVPE, by Wei, Cao, Dan and Chen.
+https://github.com/Dream-High/RMVPE
+
+See Apache-2.0.txt for the upstream Apache License, Version 2.0.

@@ -53,6 +53,15 @@ jobs:
           packages: 'platform-tools ndk;28.2.13676358 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache bundled base models
+        uses: actions/cache@v4
+        with:
+          path: model_assets/models
+          key: micmask-base-models-${{ hashFiles('tools/bundle_base_models.py') }}
+
+      - name: Prepare bundled base models
+        run: python3 tools/bundle_base_models.py
+
       # 签名：仓库 Secrets
       #   ANDROID_KEYSTORE_BASE64   PKCS12 签名文件的 base64
       #   ANDROID_KEYSTORE_PASSWORD 签名文件密码
@@ -90,7 +99,8 @@ jobs:
           BEACON_KEY: ${{ secrets.BEACON_KEY }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleRelease -PsigningProps="$SIGNING_PROPS"
+          ./gradlew --no-daemon :app:assembleRelease -PbundleModels=true -PsigningProps="$SIGNING_PROPS"
+          python3 tools/bundle_base_models.py --verify-apk app/build/outputs/apk/release/app-release.apk
 
       - name: Package
         shell: bash
